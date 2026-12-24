@@ -1,0 +1,11 @@
+[package]
+name = "oh-my-aria2"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+cpui = "0.4.3"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rand = "0.8"
