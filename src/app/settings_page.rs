@@ -106,6 +106,23 @@ impl DownloaderApp {
         }
     }
 
+    /// 恢复出厂默认配置：仅重置当前草稿（保留现有 RPC 密钥避免外部工具失联），保存并应用后才写入磁盘。
+    pub(super) fn restore_default_draft(&mut self) {
+        let mut defaults = match &self.paths {
+            Some(p) => AppConfig::for_paths(&p.exe_dir, &p.data_dir),
+            None => AppConfig::default(),
+        };
+        defaults.rpc_secret = self.settings_draft.cfg.rpc_secret.clone();
+        defaults.aria2_conf_imported = true;
+        self.settings_draft = SettingsDraft::from_config(&defaults);
+        self.settings_error = None;
+        self.push_toast(
+            "已恢复默认配置草稿",
+            Some("核对后点击“保存并应用”生效；点击“放弃更改”可还原".to_string()),
+            ToastKind::Info,
+        );
+    }
+
     fn apply_settings_from_page(&mut self, ui: &mut Ui<'_>) {
         if let Err(msg) = validate_draft(&self.settings_draft) {
             self.settings_error = Some(msg);
@@ -144,8 +161,8 @@ impl DownloaderApp {
     pub(super) fn render_settings_page(&mut self, ui: &mut Ui<'_>) {
         let dirty = self.settings_draft.is_dirty(&self.config);
         ui.column().w_fill().h_fill().p(20).gap(12).children(|ui| {
-            // 页面标题与操作栏
-            ui.row().w_fill().items_center().justify_between().gap(12).children(|ui| {
+            // 页面标题与操作栏（右侧 pr(124) 给悬浮在右上角的窗口控制按钮让位）
+            ui.row().w_fill().pr(124).items_center().justify_between().gap(12).drag_window().children(|ui| {
                 ui.column().w_fill().gap(3).children(|ui| {
                     ui.row().gap(8).items_center().children(|ui| {
                         ui.text("配置设置").font_bold().text_size(20.0);
@@ -153,15 +170,18 @@ impl DownloaderApp {
                             ui.badge("未保存更改").warning();
                         }
                     });
-                    ui.text("覆盖 aria2.conf 全部分区；会话文件固定保存在 data 目录，保存后自动重启内核使全部参数生效。")
+                    ui.text("会话固定在 data/session.txt；保存后仅内核参数需重启生效。")
                         .text_sm()
                         .muted();
                 });
                 ui.row().gap(8).items_center().children(|ui| {
-                    if ui.button("导入 aria2.conf…").outline().small().icon(IconName::FileOpen).clicked() {
+                    if ui.button("恢复默认").outline().icon(IconName::RotateCcw).clicked() {
+                        self.restore_default_draft();
+                    }
+                    if ui.button("导入 aria2.conf…").outline().icon(IconName::FileOpen).clicked() {
                         self.open_settings_import_dialog(ui);
                     }
-                    if ui.button("放弃更改").ghost().small().disabled(!dirty).clicked() {
+                    if ui.button("放弃更改").ghost().disabled(!dirty).clicked() {
                         self.load_settings_draft();
                     }
                     if ui.button("保存并应用").primary().icon(IconName::Check).clicked() {
@@ -265,6 +285,19 @@ impl DownloaderApp {
                 .children(|ui| {
                     ui.number_input(&mut self.settings_draft.cfg.save_session_interval, 1u32..=3600u32);
                 });
+        });
+
+        ui.card().w_fill().gap(12).children(|ui| {
+            ui.text("程序行为").font_bold();
+            let mut close_to_tray = self.settings_draft.cfg.close_to_tray;
+            switch_row(
+                ui,
+                &mut close_to_tray,
+                "关闭时最小化到系统托盘",
+                "开启后点关闭按钮或按 Alt+F4 只隐藏窗口，下载任务继续在后台运行；点击托盘图标可唤回，右键菜单“退出程序”才会彻底关闭（保存后立即生效，不重启内核）",
+                true,
+            );
+            self.settings_draft.cfg.close_to_tray = close_to_tray;
         });
     }
 

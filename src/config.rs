@@ -100,6 +100,10 @@ pub struct AppConfig {
     pub seed_ratio: f64,
     /// 逗号分隔的 Tracker 列表
     pub bt_tracker: String,
+
+    // ── 程序行为（不影响 aria2 内核）──
+    /// 关闭窗口时最小化到系统托盘而不是退出程序（默认 false）。
+    pub close_to_tray: bool,
 }
 
 impl Default for AppConfig {
@@ -136,6 +140,7 @@ impl AppConfig {
             bt_enable_lpd: default_true(),
             seed_ratio: default_seed_ratio(),
             bt_tracker: String::new(),
+            close_to_tray: false,
         }
     }
 

@@ -2,9 +2,15 @@
 name = "oh-my-aria2"
 version = "0.1.0"
 edition = "2024"
+authors = ["NiButCrazy"]
+repository = "https://github.com/NiButCrazy/oh-my-aria2"
+
+[build-dependencies]
+embed-resource = "3"
 
 [dependencies]
 cpui = "0.4.3"
+cpui-desktop = "0.4.3"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

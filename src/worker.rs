@@ -41,6 +41,7 @@ pub enum WorkerCommand {
     Unpause(String),
     PauseAll,
     UnpauseAll,
+    SaveSession,
     Remove { gid: String, delete_file: bool },
     Retry(String),
     UpdateSettings(AppConfig),
@@ -362,6 +363,13 @@ impl Worker {
                 }
                 false
             }
+            WorkerCommand::SaveSession => {
+                match self.with_rpc(|rpc| rpc.save_session()) {
+                    Ok(()) => self.toast("已保存下载会话（session.txt）", None, ToastKind::Success),
+                    Err(e) => self.toast("保存会话失败", Some(e), ToastKind::Error),
+                }
+                false
+            }
             WorkerCommand::Remove { gid, delete_file } => {
                 self.remove_task(&gid, delete_file);
                 false
@@ -455,11 +463,13 @@ impl Worker {
 pub fn settings_need_engine_restart(old: &AppConfig, new: &AppConfig) -> bool {
     let mut a = old.clone();
     let mut b = new.clone();
-    // 主题与导入标记不影响 aria2 内核。
+    // 主题、导入标记与关闭到托盘开关均不影响 aria2 内核。
     a.theme = 0;
     b.theme = 0;
     a.aria2_conf_imported = false;
     b.aria2_conf_imported = false;
+    a.close_to_tray = false;
+    b.close_to_tray = false;
     a != b
 }
 
@@ -505,6 +515,16 @@ mod tests {
         let mut port_changed = base.clone();
         port_changed.rpc_port = 63454;
         assert!(settings_need_engine_restart(&base, &port_changed));
+
+        let mut tray_only = base.clone();
+        tray_only.close_to_tray = !base.close_to_tray;
+        assert!(!settings_need_engine_restart(&base, &tray_only));
+
+        // 旧版 config.json 没有 close_to_tray 字段时按 false 兼容读取。
+        let mut json = serde_json::to_value(&base).unwrap();
+        json.as_object_mut().unwrap().remove("close_to_tray");
+        let legacy: AppConfig = serde_json::from_value(json).unwrap();
+        assert!(!legacy.close_to_tray);
 
         let mut secret_changed = base.clone();
         secret_changed.rpc_secret = "new-secret".to_string();

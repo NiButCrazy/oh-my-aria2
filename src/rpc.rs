@@ -215,6 +215,10 @@ impl RpcClient {
         self.simple_cmd("aria2.unpauseAll", None)
     }
 
+    pub fn save_session(&mut self) -> Result<(), String> {
+        self.simple_cmd("aria2.saveSession", None)
+    }
+
     pub fn force_remove(&mut self, gid: &str) -> Result<(), String> {
         self.simple_cmd("aria2.forceRemove", Some(gid))
     }
