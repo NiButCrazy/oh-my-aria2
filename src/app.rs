@@ -959,8 +959,8 @@ impl DownloaderApp {
         let port = self.rpc_port.unwrap_or(self.config.rpc_port);
         let url = rpc_url(port);
 
-        ui.separator();
-        ui.row().w_fill().h(34).px(14).items_center().justify_between().gap(12).bg_muted().children(|ui| {
+        let bar_bg = ui.theme().background;
+        ui.row().w_fill().h(34).px(14).items_center().justify_between().gap(12).bg(bar_bg).children(|ui| {
             ui.row().gap(14).items_center().children(|ui| {
                 // “内核运行中”状态区可点击重启内核
                 let can_restart = self.cmd_tx.is_some();
