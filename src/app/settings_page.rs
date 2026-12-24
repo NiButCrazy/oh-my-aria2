@@ -106,6 +106,32 @@ impl DownloaderApp {
         }
     }
 
+    /// 点击「恢复默认」后弹出的二次确认对话框；只有确认后才重置草稿。
+    pub(super) fn render_restore_confirm_dialog(&mut self, ui: &mut Ui<'_>) {
+        if !self.confirm_restore_default {
+            return;
+        }
+        ui.dialog("confirm_restore_default").title("恢复默认配置？").children(|ui| {
+            ui.text("确定要将所有配置恢复为默认值吗？").line_clamp(2).w_fill();
+            ui.text("确认后会立即重置当前页面草稿（保留现有 RPC 密钥，恢复默认 Tracker 与默认主题），覆盖尚未保存的修改；点击「保存并应用」后才会正式写入并生效。")
+                .text_sm()
+                .muted()
+                .line_clamp(6)
+                .w_fill();
+            ui.row().w_fill().justify_end().gap(8).pt(4).children(|ui| {
+                if ui.button("取消").ghost().clicked() {
+                    self.confirm_restore_default = false;
+                    ui.close_dialog("confirm_restore_default");
+                }
+                if ui.button("确认恢复").primary().icon(IconName::RotateCcw).clicked() {
+                    self.restore_default_draft();
+                    self.confirm_restore_default = false;
+                    ui.close_dialog("confirm_restore_default");
+                }
+            });
+        });
+    }
+
     /// 恢复出厂默认配置：仅重置当前草稿（保留现有 RPC 密钥避免外部工具失联），保存并应用后才写入磁盘。
     pub(super) fn restore_default_draft(&mut self) {
         let mut defaults = match &self.paths {
@@ -132,6 +158,21 @@ impl DownloaderApp {
         cfg.aria2_path = cfg.aria2_path.trim().to_string();
         cfg.download_dir = cfg.download_dir.trim().to_string();
         cfg.rpc_secret = cfg.rpc_secret.trim().to_string();
+
+        if !cfg.aria2_path.is_empty() {
+            let exe_dir = self
+                .paths
+                .as_ref()
+                .map(|p| p.exe_dir.as_path())
+                .unwrap_or_else(|| std::path::Path::new("."));
+            if crate::config::resolve_aria2_binary(&cfg.aria2_path, exe_dir).is_err() {
+                self.settings_error = Some(format!(
+                    "找不到指定的 aria2c.exe：{}\n请检查路径是否存在，或点击右侧“浏览…”重新选择。",
+                    cfg.aria2_path
+                ));
+                return;
+            }
+        }
 
         if let Err(e) = std::fs::create_dir_all(&cfg.download_dir) {
             self.settings_error = Some(format!("无法创建下载目录：{e}"));
@@ -176,7 +217,7 @@ impl DownloaderApp {
                 });
                 ui.row().gap(8).items_center().children(|ui| {
                     if ui.button("恢复默认").outline().icon(IconName::RotateCcw).clicked() {
-                        self.restore_default_draft();
+                        self.confirm_restore_default = true;
                     }
                     if ui.button("导入 aria2.conf…").outline().icon(IconName::FileOpen).clicked() {
                         self.open_settings_import_dialog(ui);
@@ -195,11 +236,12 @@ impl DownloaderApp {
             ui.tabs(
                 &mut self.settings_tab,
                 &[
-                    (0usize, "文件与会话"),
-                    (1, "速度与缓存"),
-                    (2, "远程控制 RPC"),
-                    (3, "BitTorrent"),
-                    (4, "aria2.conf 预览"),
+                    (0usize, "软件设置"),
+                    (1, "文件与会话"),
+                    (2, "速度与缓存"),
+                    (3, "远程控制 RPC"),
+                    (4, "BitTorrent"),
+                    (5, "aria2.conf 预览"),
                 ],
             )
             .line();
@@ -207,10 +249,11 @@ impl DownloaderApp {
             ui.scroll().w_fill().h_fill().children(|ui| {
                 ui.column().w_fill().gap(12).pt(4).pb(16).children(|ui| {
                     match self.settings_tab {
-                        0 => self.settings_tab_files(ui),
-                        1 => self.settings_tab_speed(ui),
-                        2 => self.settings_tab_rpc(ui),
-                        3 => self.settings_tab_bt(ui),
+                        0 => self.settings_tab_app(ui),
+                        1 => self.settings_tab_files(ui),
+                        2 => self.settings_tab_speed(ui),
+                        3 => self.settings_tab_rpc(ui),
+                        4 => self.settings_tab_bt(ui),
                         _ => self.settings_tab_preview(ui),
                     }
                 });
@@ -230,6 +273,69 @@ impl DownloaderApp {
             if ui.button("关闭").small().ghost().clicked() {
                 self.settings_error = None;
             }
+        });
+    }
+
+    fn settings_tab_app(&mut self, ui: &mut Ui<'_>) {
+        ui.card().w_fill().gap(12).children(|ui| {
+            ui.text("外观主题").font_bold();
+            let theme_opts = [
+                (0u8, "跟随系统"),
+                (1u8, "浅色"),
+                (2u8, "深色"),
+            ];
+            ui.field("界面颜色模式")
+                .description("选择“跟随系统”会自动匹配 Windows 深/浅色模式；点击“保存并应用”后切换主题，不重启下载内核。左下角侧栏图标也可立即切换深浅色")
+                .children(|ui| {
+                    ui.select(&mut self.settings_draft.cfg.theme, &theme_opts).w_fill();
+                });
+        });
+
+        ui.card().w_fill().gap(12).children(|ui| {
+            ui.text("下载内核").font_bold();
+            ui.field("aria2c.exe 路径")
+                .description("支持绝对路径或相对路径；点“自动检测”恢复默认查找路径。保存后若路径变化会自动重启内核")
+                .children(|ui| {
+                    ui.row().w_fill().gap(8).items_center().children(|ui| {
+                        ui.text_input(&mut self.settings_draft.cfg.aria2_path)
+                            .placeholder("自动查找 aria2c.exe，或点击右侧浏览选择");
+                        if ui.button("浏览…").outline().clicked() {
+                            let cur = self.settings_draft.cfg.aria2_path.trim();
+                            let mut fd = FileDialog::open_file()
+                                .title("选择 aria2c.exe")
+                                .filter("可执行文件", &["exe"]);
+                            if !cur.is_empty() {
+                                let p = std::path::Path::new(cur);
+                                if let Some(parent) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
+                                    fd = fd.directory(parent.to_path_buf());
+                                }
+                            }
+                            ui.show_file_dialog("settings_aria2_bin", fd);
+                        }
+                        if ui.button("自动检测").outline().clicked() {
+                            let exe_dir = self
+                                .paths
+                                .as_ref()
+                                .map(|p| p.exe_dir.clone())
+                                .unwrap_or_else(|| std::path::PathBuf::from("."));
+                            self.settings_draft.cfg.aria2_path =
+                                crate::config::find_default_aria2(&exe_dir);
+                        }
+                    });
+                });
+        });
+
+        ui.card().w_fill().gap(12).children(|ui| {
+            ui.text("程序行为").font_bold();
+            let mut close_to_tray = self.settings_draft.cfg.close_to_tray;
+            switch_row(
+                ui,
+                &mut close_to_tray,
+                "关闭时最小化到系统托盘",
+                "开启后点关闭按钮或按 Alt+F4 只隐藏窗口，下载任务继续在后台运行；点击托盘图标可唤回，右键菜单“退出程序”才会彻底关闭（保存后立即生效，不重启内核）",
+                true,
+            );
+            self.settings_draft.cfg.close_to_tray = close_to_tray;
         });
     }
 
@@ -285,19 +391,6 @@ impl DownloaderApp {
                 .children(|ui| {
                     ui.number_input(&mut self.settings_draft.cfg.save_session_interval, 1u32..=3600u32);
                 });
-        });
-
-        ui.card().w_fill().gap(12).children(|ui| {
-            ui.text("程序行为").font_bold();
-            let mut close_to_tray = self.settings_draft.cfg.close_to_tray;
-            switch_row(
-                ui,
-                &mut close_to_tray,
-                "关闭时最小化到系统托盘",
-                "开启后点关闭按钮或按 Alt+F4 只隐藏窗口，下载任务继续在后台运行；点击托盘图标可唤回，右键菜单“退出程序”才会彻底关闭（保存后立即生效，不重启内核）",
-                true,
-            );
-            self.settings_draft.cfg.close_to_tray = close_to_tray;
         });
     }
 
@@ -452,9 +545,21 @@ impl DownloaderApp {
             ui.text_input(&mut self.settings_draft.trackers_text)
                 .multiline(10)
                 .placeholder("udp://tracker.example.com:80/announce");
-            if ui.button("填入一行一个格式整理").small().ghost().clicked() {
-                self.settings_draft.trackers_text = trackers_to_lines(&self.settings_draft.trackers_text);
-            }
+            ui.row().w_fill().items_center().justify_between().gap(8).children(|ui| {
+                if ui.button("填入一行一个格式整理").small().ghost().clicked() {
+                    self.settings_draft.trackers_text = trackers_to_lines(&self.settings_draft.trackers_text);
+                }
+                if ui
+                    .button("获取")
+                    .outline()
+                    .tooltip("在浏览器中打开 aria2 Tracker 列表网页")
+                    .clicked()
+                {
+                    if let Err(e) = crate::update::open_external_url("https://aria2.org/zh/trackers/") {
+                        self.push_toast("打开 Tracker 网页失败", Some(e), ToastKind::Error);
+                    }
+                }
+            });
         });
     }
 

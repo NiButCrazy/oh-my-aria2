@@ -139,7 +139,7 @@ impl AppConfig {
             enable_peer_exchange: default_true(),
             bt_enable_lpd: default_true(),
             seed_ratio: default_seed_ratio(),
-            bt_tracker: String::new(),
+            bt_tracker: default_bt_trackers(exe_dir),
             close_to_tray: false,
         }
     }
@@ -329,11 +329,19 @@ pub fn find_template_conf(exe_dir: &Path) -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.is_file())
 }
 
-/// 依次检查：exe 同级、当前工作目录、PATH 中的 aria2c.exe。
+/// 依次检查：exe 同级、上级、上上级目录、当前工作目录，最后回落到 PATH 中的 aria2c.exe。
 pub fn find_default_aria2(exe_dir: &Path) -> String {
-    let local = exe_dir.join("aria2c.exe");
-    if local.is_file() {
-        return local.to_string_lossy().into_owned();
+    let mut cur = Some(exe_dir);
+    for _ in 0..3 {
+        if let Some(dir) = cur {
+            let candidate = dir.join("aria2c.exe");
+            if candidate.is_file() {
+                return candidate.to_string_lossy().into_owned();
+            }
+            cur = dir.parent();
+        } else {
+            break;
+        }
     }
     if let Ok(cwd) = std::env::current_dir() {
         let candidate = cwd.join("aria2c.exe");
@@ -342,6 +350,23 @@ pub fn find_default_aria2(exe_dir: &Path) -> String {
         }
     }
     "aria2c.exe".to_string()
+}
+
+/// 默认 Tracker 列表：优先取查找到的模板 aria2.conf 中的 bt-tracker，
+/// 找不到模板时使用内置的项目默认列表（根目录 aria2.conf 编译期内嵌）。
+pub fn default_bt_trackers(exe_dir: &Path) -> String {
+    let from_template = find_template_conf(exe_dir)
+        .and_then(|path| fs::read_to_string(path).ok())
+        .and_then(|text| crate::aria2_conf::parse_pairs(&text).get("bt-tracker").cloned())
+        .map(|v| crate::aria2_conf::lines_to_trackers(&v))
+        .filter(|s| !s.is_empty());
+    if let Some(list) = from_template {
+        return list;
+    }
+    crate::aria2_conf::parse_pairs(include_str!("../aria2.conf"))
+        .get("bt-tracker")
+        .map(|v| crate::aria2_conf::lines_to_trackers(v))
+        .unwrap_or_default()
 }
 
 /// 解析配置中的 aria2c 路径；支持绝对路径、相对路径和 PATH 命令名。
@@ -418,6 +443,39 @@ mod tests {
         assert!(cfg.rpc_allow_origin_all);
         assert_eq!(cfg.rpc_secret.len(), 24);
         assert_eq!(rpc_url(6800), "http://127.0.0.1:6800/jsonrpc");
+    }
+
+    #[test]
+    fn default_bt_trackers_record_template_defaults() {
+        // 不存在的目录不会命中模板目录时，内置回落列表依然是 20 条默认 Tracker。
+        let nonexistent = PathBuf::from(r"Z:\oma\path\that\does\not\exist");
+        let fallback = default_bt_trackers(&nonexistent);
+        assert_eq!(fallback.split(',').count(), 20);
+        let cfg = AppConfig::for_paths(&nonexistent, &nonexistent.join("data"));
+        assert!(!cfg.bt_tracker.is_empty());
+    }
+
+    #[test]
+    fn custom_aria2_path_resolves_file_and_rejects_missing() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let base = std::env::temp_dir().join(format!("oma-resolve-bin-{nonce}"));
+        let sub = base.join("custom-core");
+        fs::create_dir_all(&sub).unwrap();
+        let custom_bin = sub.join("aria2c-renamed.exe");
+        fs::write(&custom_bin, b"stub").unwrap();
+
+        // 绝对路径、相对路径均可解析到真实文件；不存在的绝对/带分隔符路径返回错误。
+        let resolved = resolve_aria2_binary(&custom_bin.to_string_lossy(), &base).unwrap();
+        assert_eq!(resolved, custom_bin);
+        let rel = resolve_aria2_binary("custom-core/aria2c-renamed.exe", &base).unwrap();
+        assert_eq!(rel, custom_bin);
+        let missing = base.join("custom-core\\missing.exe");
+        assert!(resolve_aria2_binary(&missing.to_string_lossy(), &base).is_err());
+
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]

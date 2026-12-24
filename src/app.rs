@@ -293,6 +293,8 @@ pub struct DownloaderApp {
     settings_draft: SettingsDraft,
     settings_tab: usize,
     settings_error: Option<String>,
+    /// 是否正在弹出「恢复默认配置」确认对话框。
+    confirm_restore_default: bool,
 
     // 删除确认
     pending_remove: Option<(String, String)>,
@@ -343,6 +345,7 @@ impl DownloaderApp {
             settings_draft: SettingsDraft::from_config(&default_cfg),
             settings_tab: 0,
             settings_error: None,
+            confirm_restore_default: false,
             pending_remove: None,
             remove_delete_file: false,
         };
@@ -741,6 +744,7 @@ impl DownloaderApp {
 
         self.render_new_task_dialog(ui);
         self.render_remove_dialog(ui);
+        self.render_restore_confirm_dialog(ui);
         self.render_about_dialog(ui);
     }
 
@@ -1047,7 +1051,7 @@ impl DownloaderApp {
                     .muted();
             });
 
-            // 作者、软件名、版本、仓库信息卡
+            // 信息卡：只保留作者，并附上 aria2c 与 CPUI 官方地址
             ui.card().w_fill().gap(8).p(12).children(|ui| {
                 let info_row = |ui: &mut Ui<'_>, label: &str, value: &str| {
                     ui.row().w_fill().items_center().gap(10).children(|ui| {
@@ -1055,10 +1059,25 @@ impl DownloaderApp {
                         ui.text(value).text_sm().line_clamp(1);
                     });
                 };
-                info_row(ui, "软件名", "Oh My Aria2");
-                info_row(ui, "版本", &format!("v{version}"));
                 info_row(ui, "作者", author);
-                info_row(ui, "仓库", if repo.is_empty() { "未配置仓库地址" } else { &repo });
+                for (label, url) in [
+                    ("aria2c", "https://aria2.org/zh/"),
+                    ("CPUI", "https://cpui.io/zh-cn/"),
+                ] {
+                    let mut open = false;
+                    ui.row().w_fill().items_center().gap(10).children(|ui| {
+                        ui.text(label).text_sm().muted().w(56);
+                        ui.text(url).text_sm().w_fill().line_clamp(1);
+                        if ui.button("打开").ghost().small().icon(IconName::Globe).clicked() {
+                            open = true;
+                        }
+                    });
+                    if open {
+                        if let Err(e) = open_external_url(url) {
+                            self.push_toast("打开链接失败", Some(e), ToastKind::Error);
+                        }
+                    }
+                }
             });
 
             // 按钮一行：最左「检查更新」，右侧「仓库 / 反馈 / 关闭」
@@ -1260,6 +1279,13 @@ impl DownloaderApp {
             .cloned()
         {
             self.settings_draft.cfg.download_dir = path.to_string_lossy().into_owned();
+        }
+        if let Some(path) = ui
+            .file_dialog_result("settings_aria2_bin")
+            .and_then(|p| p.first())
+            .cloned()
+        {
+            self.settings_draft.cfg.aria2_path = path.to_string_lossy().into_owned();
         }
         if let Some(path) = ui
             .file_dialog_result("settings_import_conf")
