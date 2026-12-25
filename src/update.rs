@@ -2,7 +2,6 @@
 
 use cpui::Bitmap;
 use serde_json::Value;
-use std::process::Command;
 use std::time::Duration;
 
 const ICO_BYTES: &[u8] = include_bytes!("../assets/icon.ico");
@@ -141,17 +140,13 @@ pub fn fetch_latest_github_release(repo_url: &str) -> Result<UpdateOutcome, Stri
     }
 }
 
-/// 用系统默认浏览器打开 http(s) 链接。
+/// 用系统默认浏览器打开 http(s) 链接（通过 opener crate 调用系统原生接口）。
 pub fn open_external_url(url: &str) -> Result<(), String> {
     let u = url.trim();
     if !(u.starts_with("https://") || u.starts_with("http://")) {
         return Err("仅支持 http/https 链接".to_string());
     }
-    Command::new("explorer.exe")
-        .arg(u)
-        .spawn()
-        .map_err(|e| format!("打开浏览器失败：{e}"))?;
-    Ok(())
+    opener::open(u).map_err(|e| format!("打开浏览器失败：{e}"))
 }
 
 #[cfg(test)]
