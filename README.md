@@ -1,6 +1,6 @@
 # Oh My Aria2
 
-基于 **CPUI 0.4.3** 编写的 Windows aria2 下载器桌面 GUI，自动启动并托管本机 `aria2c.exe` 子进程。
+基于 **[CPUI](https://cpui.io/)** 编写的 Windows aria2 下载器桌面 GUI，自动启动并托管本机 `aria2c.exe` 子进程。
 
 ## 界面预览
 
