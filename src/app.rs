@@ -665,9 +665,9 @@ impl DownloaderApp {
         ui.row().w_fill().h_fill().gap(0).children(|ui| {
             // ── 左侧通顶导航栏 ──
             // 用 bg_muted 与右侧默认背景区分整块底色，并从窗口最顶端铺到底部。
-            // drag_window 会自动排除内部按钮子组件，空白处可拖动、双击最大化、右键系统菜单。
+            // 左侧栏空白处不触发窗口拖动（不加 drag_window），拖动仅保留在右侧页面标题行等位置。
             // 四边统一 12px 外边距（上=下=左=右）
-            ui.column().w(212).h_fill().px(12).pt(14).pb(6).gap(4).bg_muted().drag_window().children(|ui| {
+            ui.column().w(212).h_fill().px(12).pt(14).pb(6).gap(4).bg_muted().children(|ui| {
                 if ui.button("新建下载").icon(IconName::Plus).primary().w_fill().clicked() {
                     if self.new_dir.trim().is_empty() {
                         self.new_dir = self.config.download_dir.clone();
